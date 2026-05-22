@@ -1,0 +1,283 @@
+p<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Morph Index Tester</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: #1a1a1a;
+    color: #eee;
+    display: grid;
+    grid-template-columns: 1fr 380px;
+    height: 100vh;
+  }
+  #canvas-wrap { position: relative; background: #2a2a2a; }
+  canvas { display: block; }
+  #panel {
+    overflow-y: auto;
+    padding: 16px;
+    background: #222;
+    border-left: 1px solid #333;
+  }
+  h1 { font-size: 16px; margin: 0 0 4px; }
+  .hint { font-size: 12px; color: #888; margin-bottom: 16px; line-height: 1.4; }
+  .mesh-section {
+    margin-bottom: 20px;
+    padding: 10px;
+    background: #2a2a2a;
+    border-radius: 6px;
+  }
+  .mesh-title {
+    font-weight: 600;
+    color: #4ade80;
+    margin-bottom: 8px;
+    font-size: 13px;
+  }
+  .morph-row {
+    display: grid;
+    grid-template-columns: 38px 1fr 36px;
+    gap: 6px;
+    align-items: center;
+    padding: 3px 0;
+    font-size: 12px;
+  }
+  .morph-row .idx {
+    color: #888;
+    font-family: ui-monospace, monospace;
+    text-align: right;
+  }
+  .morph-row input[type="range"] {
+    width: 100%;
+    height: 4px;
+  }
+  .morph-row .val {
+    font-family: ui-monospace, monospace;
+    color: #aaa;
+    text-align: right;
+    font-size: 11px;
+  }
+  .morph-row.active .idx { color: #4ade80; font-weight: 700; }
+  .controls {
+    position: sticky;
+    top: 0;
+    background: #222;
+    padding-bottom: 10px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid #333;
+    z-index: 10;
+  }
+  button {
+    background: #333;
+    color: #eee;
+    border: 1px solid #444;
+    padding: 6px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+    margin-right: 6px;
+  }
+  button:hover { background: #444; }
+  #status {
+    font-size: 11px;
+    color: #888;
+    margin-top: 6px;
+  }
+  #notes {
+    width: 100%;
+    height: 100px;
+    background: #1a1a1a;
+    color: #eee;
+    border: 1px solid #333;
+    border-radius: 4px;
+    padding: 6px;
+    font-family: ui-monospace, monospace;
+    font-size: 11px;
+    margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+
+<div id="canvas-wrap"></div>
+
+<div id="panel">
+  <div class="controls">
+    <h1>Morph Index Tester</h1>
+    <div class="hint">
+      Drop <code>avatar.glb</code> in the same folder as this file. Slide each
+      morph to 1.0 and note what it does. Highlighted row = currently moved.
+    </div>
+    <button id="reset">Reset all</button>
+    <button id="copy">Copy notes</button>
+    <div id="status">Loading...</div>
+    <textarea id="notes" placeholder="// Label morphs as you identify them, e.g.
+// 0: viseme_sil
+// 1: viseme_PP
+// 34: jawOpen
+// 39: eyeBlinkLeft"></textarea>
+  </div>
+
+  <div id="meshes"></div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+
+const wrap = document.getElementById("canvas-wrap");
+const meshesEl = document.getElementById("meshes");
+const statusEl = document.getElementById("status");
+const notesEl = document.getElementById("notes");
+
+// --- Three.js setup ---
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+wrap.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x2a2a2a);
+
+const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 100);
+camera.position.set(0, 0.3, 4.2);
+
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+
+scene.add(new THREE.AmbientLight(0xffffff, 1.5));
+const dir = new THREE.DirectionalLight(0xffffff, 2);
+dir.position.set(2, 5, 5);
+scene.add(dir);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.set(0, -0.3, 0);
+controls.update();
+
+function resize() {
+  const r = wrap.getBoundingClientRect();
+  renderer.setSize(r.width, r.height, false);
+  camera.aspect = r.width / r.height;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+resize();
+
+// --- Load GLB ---
+const loader = new GLTFLoader();
+const allRows = []; // {mesh, idx, slider, valEl, rowEl}
+
+loader.load(
+  "avatar.glb",
+  (gltf) => {
+    const root = gltf.scene;
+    root.position.set(0, -1.12, 0);
+    root.scale.setScalar(1.05);
+    scene.add(root);
+
+    const morphMeshes = [];
+    root.traverse((c) => {
+      if (c.isMesh && c.morphTargetDictionary && c.morphTargetInfluences) {
+        morphMeshes.push(c);
+      }
+    });
+
+    statusEl.textContent = `Loaded. ${morphMeshes.length} morph mesh(es) found.`;
+
+    morphMeshes.forEach((mesh) => {
+      const section = document.createElement("div");
+      section.className = "mesh-section";
+
+      const title = document.createElement("div");
+      title.className = "mesh-title";
+      title.textContent = `${mesh.name || "(unnamed mesh)"} — ${mesh.morphTargetInfluences.length} morphs`;
+      section.appendChild(title);
+
+      mesh.morphTargetInfluences.forEach((_, idx) => {
+        const row = document.createElement("div");
+        row.className = "morph-row";
+
+        const idxEl = document.createElement("span");
+        idxEl.className = "idx";
+        idxEl.textContent = idx;
+        row.appendChild(idxEl);
+
+        const slider = document.createElement("input");
+        slider.type = "range";
+        slider.min = "0";
+        slider.max = "1";
+        slider.step = "0.01";
+        slider.value = "0";
+        row.appendChild(slider);
+
+        const valEl = document.createElement("span");
+        valEl.className = "val";
+        valEl.textContent = "0.00";
+        row.appendChild(valEl);
+
+        slider.addEventListener("input", () => {
+          const v = parseFloat(slider.value);
+          mesh.morphTargetInfluences[idx] = v;
+          valEl.textContent = v.toFixed(2);
+          // highlight active row
+          allRows.forEach((r) => r.rowEl.classList.toggle("active", r.slider === slider && v > 0));
+        });
+
+        section.appendChild(row);
+        allRows.push({ mesh, idx, slider, valEl, rowEl: row });
+      });
+
+      meshesEl.appendChild(section);
+    });
+  },
+  (progress) => {
+    if (progress.lengthComputable) {
+      const pct = ((progress.loaded / progress.total) * 100).toFixed(0);
+      statusEl.textContent = `Loading: ${pct}%`;
+    }
+  },
+  (err) => {
+    statusEl.textContent = `ERROR: ${err.message}. Make sure avatar.glb is in the same folder.`;
+    console.error(err);
+  }
+);
+
+// --- Reset / copy ---
+document.getElementById("reset").addEventListener("click", () => {
+  allRows.forEach((r) => {
+    r.slider.value = "0";
+    r.mesh.morphTargetInfluences[r.idx] = 0;
+    r.valEl.textContent = "0.00";
+    r.rowEl.classList.remove("active");
+  });
+});
+
+document.getElementById("copy").addEventListener("click", () => {
+  navigator.clipboard.writeText(notesEl.value);
+  statusEl.textContent = "Notes copied to clipboard.";
+});
+
+// --- Render loop ---
+function tick() {
+  controls.update();
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+tick();
+</script>
+
+</body>
+</html>

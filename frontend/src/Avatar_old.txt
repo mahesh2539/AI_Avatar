@@ -1,0 +1,20 @@
+import { motion } from "framer-motion";
+
+
+export default function Avatar({ speaking }) {
+
+  return (
+    <motion.img
+      src="https://i.imgur.com/q5ZVY4K.png"
+      className="avatar"
+      animate={{
+        scale: speaking ? [1, 1.05, 1] : 1,
+        rotate: speaking ? [0, 1, -1, 0] : 0
+      }}
+      transition={{
+        repeat: Infinity,
+        duration: 1
+      }}
+    />
+  );
+}
